@@ -1,3 +1,44 @@
+# Ting Reader（zues0077 分支）
+
+> 本仓库是 [dqsq2e2/ting-reader](https://github.com/dqsq2e2/ting-reader) 的 fork，本分支（`fix/v8-pku-init-order` / `main`）在上游基础上只做了**一处关键 bug 修复 + 配套构建改动**，上游功能、界面、部署方式全部照旧，详见下方上游 README。
+
+## 本分支改了什么
+
+### 1. 修复 JS 插件 / 沙箱引发的 Linux 上 V8 SIGSEGV（根因是 PKU 初始化顺序）
+
+`backend/src/main.rs`：V8 在带 PKU（Intel MPK）的 Linux x86_64 CPU 上默认启用 JIT 写保护，只有调用 `V8::initialize` 的那条线程及其**后代线程**才拿得到可用的 PKRU 值。原来的 `#[tokio::main]` 在**运行函数体之前**就已经创建好了 Tokio 线程池，之后从 Tokio worker 上创建 `JsRuntime` 时，新线程继承的是旧的 PKRU，第一次访问 isolate 就 SIGSEGV（denoland/rusty_v8#1381、上游 issue #46）。
+
+修复：改为普通 `fn main()`，**先 `deno_core::JsRuntime::init_platform(None)`**，再手动 `tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(async_main())`，保证进程内所有线程都在 V8 初始化之后才创建。
+
+```rust
+fn main() -> Result<()> {
+    deno_core::JsRuntime::init_platform(None);
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all().build()?.block_on(async_main())
+}
+```
+
+- 该修复只在有 PKU 的 Linux x86_64 机器上可见（x86 无 PKU 或 macOS/ARM 不触发），升级上游后若上游未合并，需要重新 `pick` 本提交。
+- 上游上游仓库（dqsq2e2/ting-reader）对应 issue：#46。
+
+### 2. 一次性补丁构建工作流（可选）
+
+`.github/workflows/` 里增加过一个「打补丁二进制」的一次性构建流程，以及去除 `--locked` 的改动（构建时需要注入 vendored openssl）。这些只为当时出带上面修复的包服务；正式发版以本仓库的 `main`（已含修复提交）打 tag 构建为准。
+
+## 分支说明
+
+| 分支 | 内容 | 相对上游 |
+| --- | --- | --- |
+| `main` | 与 `fix/v8-pku-init-order` 相同的修复提交 + 跟进上游提交（一次性构建工作流已从 `main` 移除） | ahead=7（修复 + 构建流程） |
+| `fix/v8-pku-init-order` | 修复提交 + 一次性构建工作流实验 | ahead=8 |
+| 上游 | `dqsq2e2/ting-reader` | 基线 |
+
+## 使用（同上游）
+
+构建、Docker Compose、飞牛 fnOS FPK 部署、环境变量等一切照上游 README，下文为上游原文，未做删改。
+
+---
+
 # Ting Reader
 
 Ting Reader 是一个轻量级的自托管有声书平台，专为有声书爱好者打造。它支持自动刮削元数据、多端播放进度同步、极致的视觉体验以及多架构 Docker 部署。后端现已完全重写为 **Rust**，带来更强的性能和更低的资源占用。
