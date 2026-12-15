@@ -32,7 +32,7 @@ jobs:
           fi
       - name: Build backend
         working-directory: backend
-        run: cargo build --release --locked --bin ting_reader
+        run: cargo build --release --bin ting_reader
       - name: Verify binary
         run: |
           ls -la backend/target/release/ting_reader
