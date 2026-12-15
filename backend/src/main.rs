@@ -7,13 +7,26 @@ use ting_reader::{api, core, db, plugin};
 use anyhow::Result;
 use tracing::info;
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    // Initialize V8 Platform before creating any JsRuntime
-    // This must be called once at program startup to avoid race conditions
-    // when multiple threads create JsRuntime instances concurrently
+// V8's PKU JIT write protection (enabled by default on Linux x86_64 CPUs with
+// PKU support) only grants access to threads that are descendants of the thread
+// that called `V8::initialize`. `#[tokio::main]` spawns the worker threads as
+// part of building the runtime, which is before the function body runs, so a
+// JS plugin worker thread created later from a Tokio worker would inherit an
+// unusable PKRU value and SIGSEGV on the first isolate access (see
+// denoland/rusty_v8#1381 and dqsq2e2/ting-reader#46).
+//
+// Therefore V8 is initialized in a plain `fn main` before the Tokio runtime is
+// built, so every thread in the process is created after V8 initialization.
+fn main() -> Result<()> {
     deno_core::JsRuntime::init_platform(None);
 
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(async_main())
+}
+
+async fn async_main() -> Result<()> {
     // Load configuration (handles CLI args, env vars, and config file)
     let config = match core::app::config::Config::load() {
         Ok(cfg) => cfg,
