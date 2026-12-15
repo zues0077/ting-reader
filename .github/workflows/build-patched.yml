@@ -25,6 +25,7 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends cmake clang binutils pkg-config libssl-dev ca-certificates perl make curl python3
       - name: Fetch rusty_v8 prebuilt static library
+        shell: bash
         run: |
           set -euo pipefail
           curl --fail --location --retry 3 \
