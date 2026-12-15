@@ -1,0 +1,45 @@
+name: Build patched binary for testing
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Source ref to build'
+        type: string
+        default: 'fix/v8-pku-init-order'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: rust:1-slim-bookworm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Install build dependencies
+        run: |
+          sed -i 's|http://deb.debian.org/debian|https://mirrors.tuna.tsinghua.edu.cn/debian|g; s|http://deb.debian.org/debian-security|https://mirrors.tuna.tsinghua.edu.cn/debian-security|g' /etc/apt/sources.list.d/debian.sources
+          apt-get update
+          apt-get install -y --no-install-recommends cmake clang binutils pkg-config libssl-dev ca-certificates
+      - name: Add openssl vendored dependency (as in native-publish)
+        working-directory: backend
+        run: |
+          if ! grep -q "^openssl" Cargo.toml; then
+            sed -i '/^\[dependencies\]/a openssl = { version = "0.10", features = ["vendored"] }' Cargo.toml
+          fi
+      - name: Build backend
+        working-directory: backend
+        run: cargo build --release --locked --bin ting_reader
+      - name: Verify binary
+        run: |
+          ls -la backend/target/release/ting_reader
+          readelf --version-info backend/target/release/ting_reader | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -1
+          backend/target/release/ting_reader --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ting-reader-patched
+          path: backend/target/release/ting_reader
+          retention-days: 7
